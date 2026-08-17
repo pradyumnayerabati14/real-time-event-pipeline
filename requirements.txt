@@ -1,0 +1,9 @@
+# Google Cloud clients
+google-cloud-pubsub>=2.20.0
+google-cloud-bigquery>=3.20.0
+
+# Data validation (schema enforcement)
+pydantic>=2.6.0
+
+# Convenience
+python-dotenv>=1.0.0   # load config from .env
