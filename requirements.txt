@@ -1,6 +1,8 @@
 # Google Cloud clients
 google-cloud-pubsub>=2.20.0
-google-cloud-bigquery>=3.20.0
+google-cloud-bigquery>=3.20.0            # queries (scripts/run_report.py)
+google-cloud-bigquery-storage>=2.25.0    # Storage Write API (processor's sink)
+protobuf>=4.21.0
 
 # Data validation (schema enforcement)
 pydantic>=2.6.0
