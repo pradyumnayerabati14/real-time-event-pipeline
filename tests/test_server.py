@@ -79,3 +79,10 @@ def test_http_round_trip():
     finally:
         server.shutdown()
         app.batcher.stop()
+
+
+def test_listen_backlog_is_large_enough_for_cloud_run():
+    # The stdlib default (5) caused 429/504s under load on Cloud Run.
+    from src.processor.server import PushServer
+
+    assert PushServer.request_queue_size >= 1024

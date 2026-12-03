@@ -7,7 +7,8 @@
 # Cost guardrails (see docs/05-deploy-cloud-run.md):
 #   * region us-central1: inside Cloud Run's always-free tier;
 #   * min-instances 0: nothing runs, and nothing is billed, when there are no events;
-#   * max-instances 3: caps how much CPU a runaway load test can burn;
+#   * max-instances 6: caps how much CPU a runaway load test can burn
+#     (6 instances flat out for an hour = 21,600 vCPU-s of the 180,000 free);
 #   * image built with Docker in Cloud Shell (free) rather than Cloud Build;
 #   * Artifact Registry keeps only the 2 newest images (free tier is 0.5 GB).
 set -euo pipefail
@@ -21,7 +22,7 @@ SUBSCRIPTION="product-events-sub"
 DEADLETTER_TOPIC="product-events-deadletter"
 RUNTIME_SA="event-processor@${PROJECT}.iam.gserviceaccount.com"
 PUSH_SA="pubsub-push@${PROJECT}.iam.gserviceaccount.com"
-MAX_INSTANCES="${MAX_INSTANCES:-3}"
+MAX_INSTANCES="${MAX_INSTANCES:-6}"
 
 gcloud config set project "$PROJECT"
 gcloud services enable run.googleapis.com artifactregistry.googleapis.com iam.googleapis.com
@@ -66,6 +67,9 @@ retry gcloud iam service-accounts add-iam-policy-binding "$PUSH_SA" --quiet >/de
   --role=roles/iam.serviceAccountTokenCreator
 
 # --- 3. Deploy ------------------------------------------------------------------
+# FLUSH_SECONDS=0.1: in push mode every buffered event holds an open request, so
+# per-instance throughput is roughly concurrency / flush interval. 0.1s lets one
+# instance absorb ~2,500 req/s in local benchmarks (1s capped it at ~300-500).
 gcloud run deploy "$SERVICE" \
   --image="$IMAGE" \
   --region="$REGION" \
@@ -75,7 +79,7 @@ gcloud run deploy "$SERVICE" \
   --concurrency=500 \
   --min-instances=0 --max-instances="$MAX_INSTANCES" \
   --timeout=60 \
-  --set-env-vars="GCP_PROJECT_ID=${PROJECT},BATCH_SIZE=${BATCH_SIZE:-500},FLUSH_SECONDS=${FLUSH_SECONDS:-1.0}"
+  --set-env-vars="GCP_PROJECT_ID=${PROJECT},BATCH_SIZE=${BATCH_SIZE:-500},FLUSH_SECONDS=${FLUSH_SECONDS:-0.1}"
 
 URL="$(gcloud run services describe "$SERVICE" --region="$REGION" --format='value(status.url)')"
 

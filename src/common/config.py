@@ -44,7 +44,7 @@ BQ_DEDUP_VIEW = os.environ.get("BQ_DEDUP_VIEW", "product_events_dedup")
 
 # Micro-batching: flush when BATCH_SIZE rows are buffered, or every FLUSH_SECONDS.
 BATCH_SIZE = _int("BATCH_SIZE", 500)
-FLUSH_SECONDS = _float("FLUSH_SECONDS", 1.0)
+FLUSH_SECONDS = _float("FLUSH_SECONDS", 0.25)
 # Max rows per Storage Write API append request (request limit is 10 MB).
 MAX_ROWS_PER_APPEND = _int("MAX_ROWS_PER_APPEND", 500)
 # Pull mode: how many unacked messages one processor may hold at once.

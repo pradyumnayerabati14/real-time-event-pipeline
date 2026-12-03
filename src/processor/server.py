@@ -86,6 +86,14 @@ class PushApp:
         return 204 if outcome["ok"] else 503
 
 
+class PushServer(ThreadingHTTPServer):
+    # Cloud Run's proxy opens hundreds of connections at once. The stdlib default
+    # listen backlog of 5 drops the rest, and TCP retries them after 1s, 3s, 7s...,
+    # which showed up as 429s/504s and ~50 req/s per instance under load.
+    request_queue_size = 1024
+    daemon_threads = True
+
+
 def make_handler(app: PushApp):
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -127,8 +135,7 @@ def main() -> int:
     ).start()
     app = PushApp(batcher, publisher, deadletter_path)
 
-    server = ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("PORT", 8080))), make_handler(app))
-    server.daemon_threads = True
+    server = PushServer(("0.0.0.0", int(os.environ.get("PORT", 8080))), make_handler(app))
 
     def on_sigterm(*_):
         # Cloud Run sends SIGTERM before stopping an instance (10s grace period).
