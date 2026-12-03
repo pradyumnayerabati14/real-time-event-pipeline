@@ -4,3 +4,7 @@ __pycache__/
 .env
 gcp-key.json
 *.json.key
+venv/
+.pytest_cache/
+# load/failure test manifests and reports (large)
+runs/

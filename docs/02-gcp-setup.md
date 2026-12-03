@@ -31,7 +31,7 @@ console, already authenticated with `gcloud` pre-installed.
    prompted.
 3. In that terminal, run:
    ```bash
-   gcloud config set project streaming-data-engineering
+   gcloud config set project YOUR_PROJECT_ID
    gcloud services enable pubsub.googleapis.com bigquery.googleapis.com
    gcloud config list
    ```
@@ -76,11 +76,11 @@ key instead; we'll note that later.)
 
 ## Step 4 — Enable the APIs we need
 
-GCP services are off by default. Turn on the two we use:
+GCP services are off by default. Turn on the ones we use (`infra/setup_gcp.sh` also
+does this, and `deploy/cloudrun.sh` enables Cloud Run and Artifact Registry):
 
 ```bash
-gcloud services enable pubsub.googleapis.com
-gcloud services enable bigquery.googleapis.com
+gcloud services enable pubsub.googleapis.com bigquery.googleapis.com bigquerystorage.googleapis.com
 ```
 
 ## Step 5 — Confirm it works
@@ -99,12 +99,20 @@ If `gcloud pubsub topics list` runs without an auth error, you're ready.
 
 ## When you're done with the whole project (teardown)
 
-To avoid any lingering charges, delete the resources (we'll give exact commands later)
+To avoid any lingering charges, delete the resources:
+
+```bash
+bash infra/teardown.sh --all
+```
+
 or simply delete the entire project:
 
 ```bash
 gcloud projects delete YOUR_PROJECT_ID
 ```
+
+See [05-deploy-cloud-run.md](05-deploy-cloud-run.md#staying-at-0) for how the project
+stays inside the free tiers.
 
 ---
 
