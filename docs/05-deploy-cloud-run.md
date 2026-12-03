@@ -7,7 +7,7 @@ so the service scales with the backlog and drops to zero instances when the topi
 quiet.
 
 ```
-Pub/Sub subscription ──push (OIDC)──► Cloud Run: event-processor (0..3 instances)
+Pub/Sub subscription ──push (OIDC)──► Cloud Run: event-processor (0..6 instances)
                                           │  holds each request until its batch is written
                                           ├──► BigQuery (Storage Write API)
                                           └──► dead-letter topic (invalid events)
@@ -30,7 +30,7 @@ The script:
    BigQuery and publish to the dead-letter topic. `pubsub-push` is the only identity
    allowed to invoke the service.
 3. Deploys the service: private (`--no-allow-unauthenticated`), 1 vCPU / 512 MiB,
-   concurrency 500, 0 to 3 instances.
+   concurrency 500, 0 to 6 instances, flushing a batch every 0.1 s.
 4. Switches `product-events-sub` from pull to push, pointed at the service URL.
 
 To check it's working, publish a few events and watch the logs:
@@ -63,7 +63,7 @@ Two independent safety nets:
 
 | Service | Free every month (us-central1 / US) | This project's use |
 |---|---|---|
-| Cloud Run (request-based billing) | 2M requests, 180,000 vCPU-s, 360,000 GiB-s | 1 request per event; ~650k for all load tests; 0 when idle |
+| Cloud Run (request-based billing) | 2M requests, 180,000 vCPU-s, 360,000 GiB-s | 1 request per event; ~400k for all load tests; 0 when idle |
 | Pub/Sub | 10 GiB of throughput | < 2 GiB for all tests (events are ~300 bytes) |
 | BigQuery Storage Write API | 2 TiB ingested | < 1 GiB |
 | BigQuery queries / storage | 1 TiB queried / 10 GiB stored | a few GB / < 1 GiB |
@@ -79,7 +79,7 @@ Rules that keep it that way:
 - **Don't leave the generator running forever** (`--count 0`) while the subscription is
   in push mode. Each event is a Cloud Run request. Every test command in
   [04-load-and-failure-testing.md](04-load-and-failure-testing.md) has a fixed `--count`.
-- **Keep `MAX_INSTANCES` small** (default 3). It caps the vCPU-seconds any runaway load
+- **Keep `MAX_INSTANCES` small** (default 6). It caps the vCPU-seconds any runaway load
   can consume.
 - **Set a budget alert** as an early warning. It notifies, it doesn't cap. Console →
   Billing → Budgets & alerts → Create budget → amount $1, alerts at 50% and 100%. Or:

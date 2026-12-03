@@ -34,11 +34,54 @@ included.
 
 ### Steady-state latency (Cloud Run)
 
-_Not recorded yet. Run [Test 1](#test-1-steady-state-latency) and paste the report here._
+Run on 2026-12-03: `python -m src.generator.main --processes 4 --rate 500 --count 150000 --run-id lt-500-5min`.
+Cloud Run settings: 1 vCPU, concurrency 500, up to 6 instances, batch 500 rows / 0.1 s.
+
+| | |
+|---|---|
+| Offered load | **500 events/s** for 300 s (150,000 events; 4 publisher processes, 0 publish failures) |
+| Valid events written to BigQuery | 127,220, a sustained 424 rows/s (the 85% valid share of 500/s; the other 15% were dead-lettered) |
+| Processing window | 297 s for a 300 s publish run, so the pipeline kept up and no backlog built |
+| End-to-end latency p50 / **p95** / p99 | 591 / **1,261** / 2,341 ms |
+| Lost / duplicates in dedup view | **0 / 0** (0 raw duplicates either) |
+
+The latency includes publishing from the laptop over the public internet; see the caveats above.
 
 ### Capacity (Cloud Run)
 
-_Not recorded yet. Run [Test 2](#test-2-capacity) and paste the report here._
+A first attempt at 1,000 events/s exposed a bottleneck (below). With the subscription
+switched to pull, about 204,000 published events queued up in Pub/Sub. After the fix was
+deployed, Cloud Run drained them:
+
+| | |
+|---|---|
+| Backlog drained | 202,304 valid events in 355 s (07:48:17 to 07:54:11 UTC) |
+| Sustained drain rate | **~570 valid events/s (~670 events/s including dead-lettered ones)**, peak 1,522/s in one second |
+| Instances | 3 (the cap at the time), each at its 500-request concurrency limit, CPU at 30 to 60% |
+| Lost / duplicates in dedup view | 0 of 215,874 / 0, despite the earlier 429/500/504 errors |
+
+The ceiling is per-instance request handling in Python: each instance tops out around
+200 push requests/s, with CPU to spare. The instance cap is now 6, which leaves headroom
+above 500 events/s. Raising it further, or moving to a pull-based Cloud Run worker,
+would raise the ceiling.
+
+### Bottleneck found and fixed
+
+The first 1,000 events/s run on Cloud Run returned 429, 500 and 504 errors for about
+40% of pushes, and each instance processed only ~50 requests/s at ~12% CPU. The cause
+had two parts:
+
+1. **Listen backlog of 5.** Python's `ThreadingHTTPServer` defaults to queueing 5
+   pending connections. Cloud Run's proxy opens hundreds at once, and TCP retried the
+   overflow after 1, 3 and 7 s. It's now 1,024 (`PushServer` in `src/processor/server.py`).
+2. **Flush hold time.** Each push request is held until its batch is written, so
+   per-instance throughput is about concurrency ÷ hold time. With a 1 s flush interval
+   that capped each instance at a few hundred requests/s. Cloud Run now flushes every
+   0.1 s.
+
+In a local benchmark with 300 concurrent clients, throughput went from 75 req/s to
+2,595 req/s. Every event from the failed run was still delivered once the fix was
+live (the capacity drain above), because nothing was acked until it was written.
 
 ### Kill / restart
 
@@ -85,20 +128,22 @@ Run from Cloud Shell, with the processor deployed (`bash deploy/cloudrun.sh`, se
 [05-deploy-cloud-run.md](05-deploy-cloud-run.md)).
 
 Free-tier budget: every pushed event is one Cloud Run request, and the free tier is 2M
-requests a month. The three runs below total about 650k. See the
+requests a month. The runs below total roughly 400k. See the
 [cost section](05-deploy-cloud-run.md#staying-at-0).
 
 ### Test 1: steady-state latency
 
-Publish at a fixed rate the pipeline can comfortably absorb, for 5 minutes:
+Publish at a fixed rate the pipeline can absorb, for 5 minutes. Keep the machine running
+the generator awake: a laptop that sleeps mid-run pauses the generator and invalidates
+the run.
 
 ```bash
-python -m src.generator.main --processes 4 --rate 1000 --count 300000 --run-id lt-steady-1000 --quiet
-python scripts/run_report.py --run-id lt-steady-1000 --wait
+python -m src.generator.main --processes 4 --rate 500 --count 150000 --run-id lt-500-5min --quiet
+python scripts/run_report.py --run-id lt-500-5min --wait
 ```
 
 Check two things: the sustained processing rate should match the offered rate
-(≈1,000/s), and p95 latency should be flat across the run. If the processing rate is
+(the valid share of 500/s, about 425/s), and p95 latency should be flat across the run. If the processing rate is
 lower than the offered rate, a backlog is building. Lower `--rate` and repeat; latency
 under a growing backlog measures the queue, not the pipeline.
 
@@ -116,8 +161,8 @@ python scripts/run_report.py --run-id lt-drain-150k --wait
 
 Read **sustained processing rate** from this report. Ignore its latency, which mostly
 measures how long events sat in the backlog. Note the configuration alongside the
-number: max instances (3), CPU per instance (1 vCPU), concurrency (500), and batch size
-(500). Cloud Run's instance count during the drain is visible in the console
+number: max instances, CPU per instance (1 vCPU), concurrency (500), batch size (500)
+and flush interval (0.1 s). Cloud Run's instance count during the drain is visible in the console
 (Cloud Run → event-processor → Metrics → Container instance count).
 
 Pub/Sub ramps push delivery up gradually ("slow start"), so the first part of the drain
@@ -128,7 +173,7 @@ is slower than the rest. The report's middle-80% window excludes most of it.
 The generator's achieved publish rate is in the report. If the processor kept up with
 everything that was published, the result is a lower bound and the bottleneck was the
 generator (Cloud Shell has limited CPU). On Cloud Run the usual ceilings are the
-instance cap (`MAX_INSTANCES`, kept at 3 for cost), Python's per-instance HTTP handling,
+instance cap (`MAX_INSTANCES`, 6 by default), Python's per-instance HTTP handling,
 and Pub/Sub push slow start.
 
 ---

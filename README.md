@@ -12,6 +12,16 @@ down to zero when idle.
 [Load & failure testing](docs/04-load-and-failure-testing.md) ·
 [Deploying on Cloud Run (at $0)](docs/05-deploy-cloud-run.md)
 
+## Results (measured on GCP)
+
+| Test | Result |
+|---|---|
+| Steady load on Cloud Run | **500 events/s** for 5 min, **p95 1.26 s** end-to-end (p50 0.59 s), 0 lost, 0 duplicates |
+| Crash test (`kill -9` mid-stream) | 4,106 redeliveries, 215 raw duplicates, **0 duplicates after dedup, 0 of 50,973 lost** |
+| Backlog drain | 200k events at ~670 events/s on 3 instances |
+
+Details and method: [load & failure testing](docs/04-load-and-failure-testing.md).
+
 ## Architecture
 
 ```

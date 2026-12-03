@@ -45,7 +45,7 @@ to the dead-letter topic.
 **Processor** validates each event with a Pydantic schema (required fields, types,
 `price >= 0`, allowed `event_type`, parseable timestamp) and transforms it (uppercases
 the currency, derives `is_purchase`). It buffers clean rows and writes them to BigQuery
-every 500 rows or 1 second, whichever comes first. Invalid events are published to the
+every 500 rows or every 0.1 s on Cloud Run (0.25 s locally), whichever comes first. Invalid events are published to the
 dead-letter topic with the validation error attached, and acked only after that
 publish is confirmed.
 
@@ -104,8 +104,11 @@ held down for 20 s, then restarted. Pub/Sub redelivered 4,106 messages, and 215 
 were written twice to the raw table. The dedup view had 0 duplicates, and 0 of 50,973
 events were lost.
 
-**Load test:** sustained throughput and p95 latency under load are in
-[04-load-and-failure-testing.md](04-load-and-failure-testing.md#results).
+**Load test on Cloud Run.** The pipeline sustained 500 events/s for 5 minutes (150,000
+events) with p95 end-to-end latency of 1.26 s (p50 0.59 s), 0 lost and 0 duplicates. It
+drained a 200,000-event backlog at ~670 events/s on 3 instances. A first attempt at
+1,000 events/s exposed an HTTP listen-backlog and flush-hold bottleneck. After the fix,
+every event from that failed run was still delivered exactly once.
 
 ## Run it again (cheat sheet)
 
